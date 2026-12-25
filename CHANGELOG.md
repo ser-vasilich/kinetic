@@ -5,6 +5,10 @@ format `## X.Y.Z` (or `## Unreleased` until tagging).
 
 ## Unreleased
 
+- When a review excerpt omits earlier findings, the next correction brief now
+  points the writer to the report in the issue room when space permits. Writers
+  are told to ask the lead if findings are missing.
+
 - **Background work left in an agent's process group ends with its attempt
   (#355).** A process the agent's CLI left running in its own process group outlived
   a successful, failed or quota-stopped run, and one that ignores SIGTERM also a

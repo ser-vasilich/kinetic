@@ -1998,3 +1998,20 @@ test('related work for an older node: at every size the most leading entries who
   else expect(rest).toBe('');
  }
 });
+
+test('a correction can recover a blocker outside the review excerpt from its own room',async()=>{
+ const {h,c}=await world();
+ try{
+  await give(h,repo,6,'fix');
+  await finish(h,c,'Bounded the input.',rev1,'fix');
+  const example='For negative one expected zero, got 42.';
+  const review=await finish(h,c,example+'\n'+'界'.repeat(900)+'\nRAN: bun test (1 failing)\nVERDICT: changes','','review');
+  const receipt=events(h,'room.message').find(e=>e.report===Number(review.task)&&e.attempt===review.attempt);
+  expect(receipt?.text).toContain(example);
+  const a=await c.next('task.assign');
+  const prompt=buildPrompt(a);
+  expect(prompt).not.toContain(example);
+  expect(prompt).toContain(`room_read ${JSON.stringify({room:receipt.subject,since:receipt.seq-1,limit:1})}`);
+  expect(prompt).toContain('ask @lead');
+ }finally{await h.stop()}
+});

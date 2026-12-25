@@ -1,3 +1,4 @@
+import {reportFor} from './carried';
 import {graph,itemOf,replacementText,type Replacement} from './graph';
 import {workHeld} from './plans';
 import {draftBrief,draftEvidence,HeldRefused,outdatedAt,Refused,type Coordinator,type Task} from './coordinator';
@@ -5,7 +6,7 @@ import {LEAD_WIRE,limits} from '../shared/bus';
 import {contextLimits,contextNames,type ContextEntry} from '../shared/context';
 import {resolveContext} from './context';
 import {nonBlocking} from './nudges';
-import {baseAbout,baseRefusal,baseRefused,deniedAt,deniedPrefix,draftById,draftOfPull,forbiddenAbout,forbiddenNotice,latestRevision,liveDraft,maxTries,oursLabel,stuckAbout,stuckNotice,tellOnce,triedOut,type Draft,type Drafts,type Refresh} from './drafts';
+import {countsForReview,pinned,baseAbout,baseRefusal,baseRefused,deniedAt,deniedPrefix,draftById,draftOfPull,forbiddenAbout,forbiddenNotice,latestRevision,liveDraft,maxTries,oursLabel,stuckAbout,stuckNotice,tellOnce,triedOut,type Draft,type Drafts,type Refresh} from './drafts';
 import {ItemsError,type ProjectItems} from './project-items';
 import type {PrStatusApi} from './prs';
 import {isPaused} from './registry';
@@ -150,7 +151,7 @@ export function pipeline(store:Store,coord:Coordinator,o:{rules:Rules,drafts:Dra
   if(!s||!s.required_roles.length)return null;
   if(s.running.some(r=>!isWriter(r.role)&&r.revision===s.revision&&s.required_roles.includes(r.role)))return null;
   const against=s.verdicts.filter(v=>v.current&&v.verdict==='changes'&&s.required_roles.includes(v.role));
-  return against.length?{revision:s.revision,tasks:against.map(v=>({role:v.role,task:Number(v.task)}))}:null;
+  return against.length?{revision:s.revision,tasks:against.map(v=>({role:v.role,task:Number(v.task),attempt:db.get<{attempts:number}>('task',{id:Number(v.task)},{cols:['attempts']})?.attempts}))}:null;
  }
  // Whether what GitHub said of the draft's pull request at head is about revision n: n is what Kinetic last wrote
  // there, and head is that commit (a credit or breaking-change commit on top is a head of its own). An older head, or
@@ -193,6 +194,9 @@ export function pipeline(store:Store,coord:Coordinator,o:{rules:Rules,drafts:Dra
    // Only GitHub says so, of a head that is not the revision's any more.
    if(!changes&&refresh&&!refresh.conflicts.length&&!seesRevision(now,rev.n,conflict!.head))return false;
    if(now.state==='closed'||latestRevision(db,d.id)!.n!==rev.n||coord.liveTasks(d.repo,d.number).length)return false;
+   // A consolidation marked while refreshing disqualifies earlier reviews without changing their task rows.
+   const mark=changes?pinned(db,now):null;
+   if(changes?.tasks.some(({task,attempt})=>!countsForReview(mark,task)||!db.exists('task',{id:task,draft:d.id,draft_rev:changes.revision,state:'done',verdict:'changes',attempts:attempt??-1,stale_at:null})))return false;
    // Superseded while GitHub was read.
    if((refresh||!changes)&&supersededBy(now).length)return false;
    if(blocked?.()||isPaused(db,d.repo)||held(d.repo,d.number))return false;
@@ -230,8 +234,6 @@ export function pipeline(store:Store,coord:Coordinator,o:{rules:Rules,drafts:Dra
   const parts:string[]=[];
   let reviews:ContextEntry[]=[];
   if(changes){
-   parts.push(`## Changes the reviews asked for\n\nThe required review${changes.tasks.length===1?'':'s'} of draft revision ${changes.revision} asked for changes: ${changes.tasks.map(x=>`${x.role} (task ${x.task})`).join(', ')}. `+
-    'Their reports are in this task\'s related work. Address each finding in this revision, or say in your report why it does not apply; keep the draft\'s earlier fixes.');
    try{reviews=await resolveContext(db,null,changes.tasks.map(x=>({kind:'task' as const,task:x.task,note:`the ${x.role} of revision ${changes.revision} that asked for changes`})) as any)}
    catch(e){
     // Never a round without the reviews it is about.
@@ -239,6 +241,18 @@ export function pipeline(store:Store,coord:Coordinator,o:{rules:Rules,drafts:Dra
     tell(d,rev.n,`The hub could not attach the reports of the reviews of revision ${rev.n} that asked for changes (${String((e as Error)?.message??e).slice(0,200)}), so it opened no round for them. @lead: give the round yourself (item_give fix with those reviews as context).`);
     return;
    }
+   const names=changes.tasks.map(x=>x.role+' (task '+x.task+')').join(', ');
+   const title='## Changes the reviews asked for\n\nReviews of draft revision '+changes.revision+' asked for changes: '+names+'. ';
+   // Never use more room than the previous guidance (162 bytes), even on legacy nodes.
+   const advice='Read full findings; fix or explain each. Keep fixes. If cut, ask @lead.';
+   const pointers:string[]=[];
+   for(const [i,entry] of reviews.entries()){
+    if(!entry.text.includes('The end of its final report:\n[…] '))continue;
+    const task=changes.tasks[i]!.task,at=reportFor(db,task,task);
+    if(at)pointers.push('room_read '+JSON.stringify({room:at.room,since:at.seq-1,limit:1}));
+   }
+   const reads=pointers.join('\n');
+   parts.push(title+advice+(reads&&Buffer.byteLength(advice+'\n'+reads)<=162?'\n'+reads:''));
   }
   if(refresh)parts.push(refreshText(rev.n,conflict!.base,refresh,changes!==null));
   const evidence=draftEvidence(db,d.id);

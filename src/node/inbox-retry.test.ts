@@ -83,6 +83,7 @@ test('a claimed hook stays claimed; read follows delivery, never exhaustion',asy
  expect(h.states(1)).toEqual(['delivered','read']);expect(h.states(2)).toEqual([]);
  expect(h.states(3)).toEqual(['delivered']);
  expect(notes()).toHaveLength(1);expect(notes()[0].text).toContain('exhausted');expect(notes()[0].text).not.toContain('private');
+ expect(notes()[0].text).toContain('may already have seen');
  h.run.deliver(message(2));expect(attempts).toBe(4);
  const later=h.hook();expect(later).toContain('message #3 ');expect(later).not.toContain('message #1 ');expect(later).not.toContain('message #2 ');
  expect(readFileSync(h.md,'utf8')).toBe(render(message(3))+render(message(1)));
@@ -124,7 +125,7 @@ test('normal end retires pending writes and ignores late pushes',async()=>{
 test('retry timers contain outbox failures on success and exhaustion',async()=>{
  let thrown=0;
  await using h=start('claude','slow',(method,p)=>{
-  if((method==='room.delivered'&&p.seq===2)||(method==='task.journal'&&p.entries.some((e:any)=>e.text?.includes('message #3 failed')))){
+  if((method==='room.delivered'&&p.seq===2)||(method==='task.journal'&&p.entries.some((e:any)=>e.text?.includes('message #3 incomplete')))){
    thrown++;throw Error('outbox unavailable');
   }
  });
@@ -134,4 +135,20 @@ test('retry timers contain outbox failures on success and exhaustion',async()=>{
  await until(()=>thrown===2);
  h.run.deliver(message(4));expect(h.states(4)).toEqual(['delivered']);
  expect(h.states(2)).toEqual([]);expect(h.states(3)).toEqual([]);
+});
+
+test('exhaustion can restore a torn append even when all earlier repairs failed',async()=>{
+ await using h=start();await h.running();h.run.deliver(message(1));
+ using injection=fault(h,s=>s===2);
+ const rename=fs.renameSync;let repairs=0;
+ const spy=spyOn(fs,'renameSync').mockImplementation((from,to)=>{
+  if(to===h.md&&++repairs<=4)throw Error('restore failed');
+  rename(from,to);
+ });
+ try{
+  h.run.deliver(message(2));
+  await until(()=>h.journal().some(e=>e.type==='kinetic.note'&&e.text.includes('exhausted')));
+  expect(readFileSync(h.md,'utf8')).toBe(render(message(1)));
+  expect(h.states(2)).toEqual([]);
+ }finally{spy.mockRestore()}
 });

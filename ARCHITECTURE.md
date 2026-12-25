@@ -653,7 +653,10 @@ events), so they are ordered, replayable and remembered.
   and `.kinetic/inbox.md` for reading) and answers `room.delivered {task,
   attempt, seq, state:'delivered'}` only after both writes. A failed write gets up to
   three local retries during the attempt. A hook can already claim the file;
-  the node defers any read receipt until delivery succeeds. The agent CLI's own hook, run after each
+  the node defers any read receipt until delivery succeeds. Giving up triggers a final
+  best-effort repair of torn markdown. If storage remains unavailable, a fragment
+  can remain until a later repair. Missing receipts do not imply the agent
+  never saw the text. The agent CLI's own hook, run after each
   tool call (Claude Code and Codex: PostToolUse, and Stop, which keeps the
   agent going when a message came as it finished; Gemini CLI: AfterTool),
   claims the oldest new messages into `showing/`, prints them as the hook's

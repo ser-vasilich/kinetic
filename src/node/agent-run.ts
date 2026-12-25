@@ -658,7 +658,7 @@ export function runAgent(a:TaskAssign,o:RunOptions){
  function giveUp(seq:number,reason:string){
   box?.forget(seq);
   failed.add(seq);
-  journal([{type:'kinetic.note',text:`inbox delivery of room message #${seq} failed: ${reason}.`}]);
+  journal([{type:'kinetic.note',text:`inbox delivery of room message #${seq} incomplete: ${reason}.${box?" The agent may already have seen the text.":""}`}]);
  }
  function deliver(d:RoomDelivery){
   if(closed||d.task!==a.task||d.attempt!==a.attempt||retries.has(d.seq)||failed.has(d.seq))return;

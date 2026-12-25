@@ -154,7 +154,11 @@ export function inbox(kinetic:string){
    if(entry.shown)mark(seq);
    return true;
   },
-  forget(seq:number){pending.delete(seq);try{rmSync(join(tmp,name(seq)),{force:true})}catch{}},
+  forget(seq:number){
+   pending.delete(seq);
+   try{rmSync(join(tmp,name(seq)),{force:true})}catch{}
+   if(dirty)try{repair()}catch{} // A later append still has to repair first.
+  },
   /** A completed tool can show even a pending message (for example via room_read). */
   output(text:string){
    for(const entry of pending.values())if(holds(text,entry.message))entry.shown=true;

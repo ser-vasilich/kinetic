@@ -143,6 +143,11 @@ format `## X.Y.Z` (or `## Unreleased` until tagging).
   `unclaimed_accept` marks a shortened one with ` […]`. No limit changed. See
   HUB.md, *Room for the instructions*.
 
+- `item_get` now shows the latest 30 inline pull request comments, including
+  reply links and review IDs, separately from submitted reviews (#367). An
+  unavailable read is distinct from an empty discussion. This adds no new
+  webhook subscription or automatic review.
+
 ## 1.11.26
 
 ### Upgrade and recovery

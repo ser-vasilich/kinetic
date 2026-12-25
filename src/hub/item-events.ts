@@ -162,9 +162,12 @@ export function itemEvents(store:Store,coord:Coordinator,app:GitHubApp|null,log:
  // meta_state is the state said with them: a comment never changes the state kept, but one that says
  // closed keeps an older webhook from opening the pull request again, and rules from trusting it (current).
  // Returns the head kept, and the item as the hub now has it (what its event carries). push: a synchronize said it.
- function keep(s:ItemSummary,head?:string|null,at?:number|null,strict=false,pr?:Record<string,any>,push=false):{head:string|null,s:ItemSummary}{
+ function keep(s:ItemSummary,head?:string|null,at?:number|null,strict=false,pr?:Record<string,any>,push=false,metadataEdit=false):{head:string|null,s:ItemSummary}{
   const before=known(s.repo,s.number);
-  const t=typeof at==='number'&&Number.isFinite(at)?at:null,ht=pr?t:null;
+  // A title or body edit may carry a pre-push snapshot even with the same updated_at. It can
+  // introduce an unknown head, but cannot move or redate a known one.
+  if(metadataEdit&&before?.head)head=null;
+  const t=typeof at==='number'&&Number.isFinite(at)?at:null,ht=pr&&head?t:null;
   const older=!!head&&!!before?.head&&before.head!==head&&ht!==null&&before.head_at!==null&&(strict?ht<=before.head_at:ht<before.head_at);
   const next=older?before!.head:head??before?.head??null;
   const nextAt=older?before!.head_at:head&&head!==before?.head?ht:Math.max(ht??0,before?.head_at??0)||null;
@@ -258,7 +261,9 @@ export function itemEvents(store:Store,coord:Coordinator,app:GitHubApp|null,log:
   }
   const given=kind==='pr'&&typeof i.head?.sha==='string'?i.head.sha:null;
   // An older webhook's event carries what the hub knows (title, labels, draft, state, merged), not its own.
-  const kept=kind==='pr'?keep(said,given,updatedAt(i),false,i,action==='synchronize'):keep(said);
+  const changes=record(p.changes)?Object.keys(p.changes).slice(0,10):undefined;
+  const metadataEdit=action==='edited'&&!!changes?.length&&changes.every(k=>k==='body'||k==='title');
+  const kept=kind==='pr'?keep(said,given,updatedAt(i),false,i,action==='synchronize',metadataEdit):keep(said);
   const s=kept.s,head=kind==='pr'?kept.head:null;
   // A webhook about a head the pull request has moved past says so: what it asks for is at the newer head.
   const older=!!given&&!!head&&given!==head;
@@ -272,7 +277,6 @@ export function itemEvents(store:Store,coord:Coordinator,app:GitHubApp|null,log:
   if(action==='closed')return closed(emit,s,p,i);
   const label=typeof record(p.label)?.name==='string'?String(p.label.name):undefined;
   const reviewer=login(p.requested_reviewer)??(typeof record(p.requested_team)?.slug==='string'?`team:${p.requested_team.slug}`:null);
-  const changes=record(p.changes)?Object.keys(p.changes).slice(0,10):undefined;
   emit('item.updated',subject(s),{...s,action,by,...pr,...label!==undefined?{label}:{},...reviewer?{reviewer}:{},
    ...changes?{changes}:{},...action==='edited'&&changes?.includes('body')?{body:excerpt(i.body)}:{}});
   return 'updated';

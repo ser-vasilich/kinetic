@@ -5,6 +5,9 @@ format `## X.Y.Z` (or `## Unreleased` until tagging).
 
 ## Unreleased
 
+- A delayed pull request title or body edit no longer redirects reviews to a previous
+  commit or clears the current commit’s checks (#365).
+
 - **Background work left in an agent's process group ends with its attempt
   (#355).** A process the agent's CLI left running in its own process group outlived
   a successful, failed or quota-stopped run, and one that ignores SIGTERM also a

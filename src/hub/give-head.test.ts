@@ -338,3 +338,52 @@ test('at an unchanged head the lead gets the finished review again and an operat
   expect(w.tasks()).toEqual([expect.objectContaining({id:old,stale_at:null}),expect.objectContaining({id:again.task,ref:D,state:'open'})]);
  }finally{await w.h.stop()}
 });
+
+// #365: the body edit was made at D, but delivered after the push to E.
+for(const changes of [{body:{from:'Old description'}},{title:{from:'Old title'}},{title:{from:'Old title'},body:{from:'Old description'}}])
+for(const way of ways)test(`#365 ${way}: a same-second ${Object.keys(changes).join('+')} edit cannot rewind a push or the review`,async()=>{
+ const w=await world();
+ try{
+  w.gh.items.get(repo)![0]!.body='New description';
+  w.push(D,at1);
+  const edit=w.gh.payload('edited',repo,n,{changes});
+  w.push(E,at1);
+  await w.webhook();
+  expect(w.head()).toBe(E);
+  expect((await w.h.webhook('pull_request',edit)).status).toBeLessThan(300);
+  const afterEdit=w.head(),start=w.gh.calls.length;
+  const first=await ask(w.h,w.lead,way);
+  expect(w.gh.calls.slice(start)).toContain(`GET /repos/${repo}/pulls/${n}`);
+  expect(first.refused).toBeNull();
+  const again=await ask(w.h,w.lead,'direct');
+  expect(again.task).toBe(first.task);
+  expect({afterEdit,live:w.pr.head,stored:w.head(),refs:w.tasks().map(t=>t.ref)})
+   .toEqual({afterEdit:E,live:E,stored:E,refs:[E]});
+ }finally{await w.h.stop()}
+});
+
+test('#365: a real same-second synchronize back to the original SHA still wins',async()=>{
+ const w=await world();
+ try{
+  w.push(E,at1);await w.webhook();
+  expect(w.head()).toBe(E);
+  w.push(D,at1);await w.webhook();
+  expect(w.head()).toBe(D);
+  const a=await ask(w.h,w.lead,'direct');
+  expect(w.tasks()).toEqual([expect.objectContaining({id:a.task,ref:D,state:'open'})]);
+ }finally{await w.h.stop()}
+});
+
+for(const at of [at0,at1,at2,undefined])test(`#365: body snapshot at ${at} preserves checks and head time`,async()=>{
+ const w=await world();
+ try{
+  w.push(D,at);
+  const edit=w.gh.payload('edited',repo,n,{changes:{body:{from:'Previous'}}});
+  w.push(E,at1);await w.webhook();
+  w.h.db.update('item',{number:n},{checks:'[]'});
+  const read=()=>w.h.db.get('item',{number:n},{cols:['head','head_at','checks']});
+  const before=read();
+  expect((await w.h.webhook('pull_request',edit)).status).toBeLessThan(300);
+  expect(read()).toEqual(before);
+ }finally{await w.h.stop()}
+});

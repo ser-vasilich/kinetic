@@ -651,12 +651,17 @@ events), so they are ordered, replayable and remembered.
   room, from, kind, text, reply_to?}` goes to the node running the attempt.
   The node writes it into the workspace's inbox (`.kinetic/inbox/new/SEQ.txt`,
   and `.kinetic/inbox.md` for reading) and answers `room.delivered {task,
-  attempt, seq, state:'delivered'}`. The agent CLI's own hook, run after each
+  attempt, seq, state:'delivered'}` only after both writes. A failed write gets up to
+  three local retries during the attempt. A hook can already claim the file;
+  the node defers any read receipt until delivery succeeds. The agent CLI's own hook, run after each
   tool call (Claude Code and Codex: PostToolUse, and Stop, which keeps the
   agent going when a message came as it finished; Gemini CLI: AfterTool),
   claims the oldest new messages into `showing/`, prints them as the hook's
-  `additionalContext`, so the model reads them at its next step, and moves
-  them to `seen/`; the node then sends `state:'read'`. One run prints at most
+  `additionalContext` (on Stop, the reason to keep going), and moves them
+  to `seen/`; the node then sends `state:'read'`. For these agents a preview
+  with a pointer to the full text counts as `read` even if the agent never
+  follows the pointer. A `room_read` result alone does not count: the message
+  still waits for the hook. One run prints at most
   9,500 bytes of escaped text (AfterTool: 30,000), which these CLIs show
   whole, or one longer message alone; the rest waits for the next call or
   Stop, for which Claude Code's cap on Stop blocks in a row is raised
@@ -668,20 +673,23 @@ events), so they are ordered, replayable and remembered.
   the hook's input (`agent_id`). Gemini CLI does not, so the node holds the
   messages back while its stream has an `invoke_agent` call open; that call
   itself shows them as it ends.
-  An agent without such a hook (OpenCode) is told to read
-  `.kinetic/inbox.md`; a message is `read` once the output of a tool that
-  completed has its first line and whole text, or `room_read`'s answer has it.
-  What a tool call names marks nothing as read, for any agent, and for one
-  with a hook neither does `room_read`: a message waiting in the inbox is
-  still shown. So `read` says the message was handed to the CLI, within what
-  it shows; not that the model understood it. A text over 8,000 UTF-16 units
-  is cut there in both places, never inside a surrogate pair, and followed by
-  the call that returns that message alone and whole:
-  `room_read {room, since: SEQ-1, limit: 1}`. A shorter one of more than 9,500
-  bytes as shown is not cut, but ends with that call, as Codex drops the
-  middle of what is over 10,000. For an agent without a hook a cut text is
-  `read` only once `room_read` returned it whole. The hub records both states
-  as private `room.delivered {seq, task, attempt, state}` events in the room. A node
+  In both the hook and `.kinetic/inbox.md`, a text over 8,000 UTF-16 units
+  is cut there, never inside a surrogate pair, and followed by the call that
+  returns that message alone and whole:
+  `room_read {room, since: SEQ-1, limit: 1}`. A shorter message whose rendered
+  size exceeds 9,500 bytes is not cut, but ends with that call, as Codex
+  drops the middle of what is over 10,000.
+  OpenCode has no such hook. It is told to read `.kinetic/inbox.md` between
+  steps and before finishing. While delivery is pending or the file is in `new/`,
+  the node marks it `read` only if **one successful tool result** identifies
+  the message and contains its whole original text. The inbox heading followed
+  by that text counts (also with line numbers or JSON escaping), as does a
+  `room_read` row with the matching room, sequence number and text. Naming
+  the file, returning a preview and pointer, or returning the text in pieces
+  across calls does not count. The node moves the matching file to `seen/`.
+  In either case `read` is a receipt for what reached the CLI, not evidence
+  that the model understood it. The hub records both states as private
+  `room.delivered {seq, task, attempt, state}` events in the room. A node
   ignores a `room.message` whose text is over 16 KiB. So `Coordinator.instruct`
   and `setContext` refuse a change whose note, heading included, would be
   longer, when their caller pushes it (`push`: `task_instruct`, `item_give`).

@@ -4,6 +4,8 @@ Each release's section becomes its GitHub release notes. Keep the heading
 format `## X.Y.Z` (or `## Unreleased` until tagging).
 
 ## Unreleased
+- **Inbox write failures no longer interrupt the whole attempt (#361).** The node retries failed messages locally without showing a hook message twice. A failed delivery is recorded without the message text.
+
 
 - **Background work left in an agent's process group ends with its attempt
   (#355).** A process the agent's CLI left running in its own process group outlived
